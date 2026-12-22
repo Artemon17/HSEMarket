@@ -1,0 +1,14 @@
+FROM golang:1.26.8-alpine
+
+WORKDIR /app
+
+COPY go.mod ./
+RUN go mod download
+
+COPY . .
+
+RUN go build -o payments ./cmd/payments
+
+EXPOSE 8080
+
+CMD ["./payments"]

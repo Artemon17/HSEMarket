@@ -1,0 +1,332 @@
+openapi: 3.1.0
+
+info:
+  title: HSEMarket API
+  version: 1.0.0
+  description: |
+    HTTP API платформы HSEMarket.
+    API Gateway маршрутизирует запросы в Orders Service и Payments Service.
+    Оплата заказа выполняется асинхронно.
+
+servers:
+  - url: http://localhost:8090
+    description: Local API Gateway
+
+tags:
+  - name: Orders
+    description: Управление заказами
+  - name: Accounts
+    description: Управление счетами и балансом
+  - name: Health
+    description: Проверка доступности API Gateway
+
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Проверка доступности Gateway
+      responses:
+        '200':
+          description: Gateway работает
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: OK
+
+  /orders:
+    post:
+      tags:
+        - Orders
+      summary: Создать заказ
+      description: |
+        Создаёт заказ со статусом pending.
+        Событие OrderCreated записывается в Outbox в одной транзакции
+        с заказом. Оплата выполняется асинхронно.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+            example:
+              user_id: 550e8400-e29b-41d4-a716-446655440000
+              amount: "100.00"
+      responses:
+        '201':
+          description: Заказ создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+    get:
+      tags:
+        - Orders
+      summary: Получить список заказов пользователя
+      parameters:
+        - name: user_id
+          in: query
+          required: true
+          description: UUID пользователя
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Список заказов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /orders/{order_id}:
+    get:
+      tags:
+        - Orders
+      summary: Получить заказ
+      parameters:
+        - name: order_id
+          in: path
+          required: true
+          description: UUID заказа
+          schema:
+            type: string
+            format: uuid
+        - name: user_id
+          in: query
+          required: true
+          description: UUID владельца заказа
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Информация о заказе
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Заказ не найден
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: order not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /accounts:
+    post:
+      tags:
+        - Accounts
+      summary: Создать счёт пользователя
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAccountRequest'
+            example:
+              user_id: 550e8400-e29b-41d4-a716-446655440000
+      responses:
+        '201':
+          description: Счёт создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Счёт пользователя уже существует
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: account already exists
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /accounts/deposit:
+    post:
+      tags:
+        - Accounts
+      summary: Пополнить счёт
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DepositRequest'
+            example:
+              user_id: 550e8400-e29b-41d4-a716-446655440000
+              amount: "500.00"
+      responses:
+        '200':
+          description: Счёт успешно пополнен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Счёт не найден
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: account not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /accounts/{user_id}:
+    get:
+      tags:
+        - Accounts
+      summary: Получить счёт и баланс пользователя
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: UUID пользователя
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Информация о счёте
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: Счёт не найден
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: account not found
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  schemas:
+    CreateOrderRequest:
+      type: object
+      required:
+        - user_id
+        - amount
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          description: UUID пользователя
+        amount:
+          type: string
+          pattern: '^[0-9]+(\.[0-9]{1,2})?$'
+          description: Положительная сумма с точностью до двух знаков после запятой
+          example: "100.00"
+
+    Order:
+      type: object
+      required:
+        - id
+        - user_id
+        - amount
+        - status
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        amount:
+          type: string
+          example: "100.00"
+        status:
+          type: string
+          enum:
+            - pending
+            - paid
+            - failed
+          description: |
+            pending — ожидает обработки;
+            paid — оплата успешна;
+            failed — оплата не выполнена.
+
+    CreateAccountRequest:
+      type: object
+      required:
+        - user_id
+      properties:
+        user_id:
+          type: string
+          format: uuid
+
+    DepositRequest:
+      type: object
+      required:
+        - user_id
+        - amount
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        amount:
+          type: string
+          pattern: '^[0-9]+(\.[0-9]{1,2})?$'
+          description: Положительная сумма пополнения
+          example: "500.00"
+
+    Account:
+      type: object
+      required:
+        - user_id
+        - balance
+        - currency
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        balance:
+          type: string
+          example: "1500.00"
+        currency:
+          type: string
+          example: RUB
+
+  responses:
+    BadRequest:
+      description: Некорректные параметры запроса
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: invalid user_id
+
+    InternalServerError:
+      description: Внутренняя ошибка сервиса
+      content:
+        text/plain:
+          schema:
+            type: string
+          example: internal server error

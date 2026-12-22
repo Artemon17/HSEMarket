@@ -1,0 +1,74 @@
+
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    ports:
+      - "8090:8080"
+    environment:
+      PORT: 8080
+      ORDERS_URL: http://orders:8080
+      PAYMENTS_URL: http://payments:8080
+    depends_on:
+      - orders
+      - payments
+
+  orders:
+    build:
+      context: .
+      dockerfile: Dockerfile.orders
+    ports:
+      - "8083:8080"
+    environment:
+      DATABASE_URL: postgres://hsemarket:hsemarket@postgres:5432/orders_db
+      NATS_URL: nats://nats:4222
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+  payments:
+    build:
+      context: .
+      dockerfile: Dockerfile.payments
+    ports:
+      - "8084:8080"
+    environment:
+      DATABASE_URL: postgres://hsemarket:hsemarket@postgres:5432/payments_db
+      NATS_URL: nats://nats:4222
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: hsemarket
+      POSTGRES_PASSWORD: hsemarket
+      POSTGRES_DB: hsemarket
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hsemarket -d hsemarket"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  nats:
+    image: nats:2-alpine
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    volumes:
+      - nats_data:/data
+
+volumes:
+  postgres_data:
+  nats_data:
